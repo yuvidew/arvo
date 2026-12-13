@@ -2,16 +2,19 @@
 
 import { requireEnv } from '../../shared/config/env.js'
 import {
+  CLERK_BACKEND_API_URL,
   DEVICE_AUTHORIZATION_PATH,
   DEVICE_GRANT_TYPE,
   DEVICE_SCOPES,
   ENV_CLERK_OAUTH_CLIENT_ID,
   ENV_CLERK_OAUTH_CLIENT_SECRET,
   ENV_CLERK_PUBLISHABLE_KEY,
+  ENV_CLERK_SECRET_KEY,
+  GOOGLE_PROVIDER_IDS,
   TOKEN_PATH,
   USERINFO_PATH
 } from './clerk.constants.js'
-import type { DeviceAuthorization, DevicePollResult } from './clerk.types.js'
+import type { ClerkTokenList, DeviceAuthorization, DevicePollResult, GoogleAccessToken } from './clerk.types.js'
 
 /**
  * Works out the Frontend API base URL from the publishable key.
@@ -92,6 +95,30 @@ export const pollDeviceToken = async (deviceCode: string): Promise<DevicePollRes
     default:
       throw new Error(`Clerk token request failed: ${String(body.error ?? 'unknown error')}`)
   }
+}
+
+/**
+ * Reads a user's current Google access token from Clerk (Clerk refreshes it when it expires).
+ * @param clerkUserId - The Clerk user id, e.g. "user_2abc...".
+ * @returns The token and the scopes it was granted, or null if the user has not connected Google.
+ * @throws If Clerk rejects the request for a reason other than "no such connection".
+ */
+export const getGoogleAccessToken = async (clerkUserId: string): Promise<GoogleAccessToken | null> => {
+  for (const provider of GOOGLE_PROVIDER_IDS) {
+    const response = await fetch(
+      `${CLERK_BACKEND_API_URL}/users/${encodeURIComponent(clerkUserId)}/oauth_access_tokens/${provider}`,
+      { headers: { Authorization: `Bearer ${requireEnv(ENV_CLERK_SECRET_KEY)}` } }
+    )
+    // 404 / 422 mean this provider id is unknown to the instance: try the next spelling
+    if (response.status === 404 || response.status === 422) continue
+    if (!response.ok) throw new Error(`Clerk could not read the Google connection: ${response.status}`)
+    const body = (await response.json()) as ClerkTokenList
+    // The endpoint answers with a bare array, or { data: [...] } when paginated
+    const first = (Array.isArray(body) ? body : body.data)?.[0]
+    if (first?.token) return { token: first.token, scopes: first.scopes ?? [] }
+    return null
+  }
+  return null
 }
 
 /**

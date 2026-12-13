@@ -23,3 +23,20 @@ export type DevicePollResult =
   | { status: 'slow_down' }
   | { status: 'denied' }
   | { status: 'expired' }
+
+/** A user's Google access token as Clerk hands it out. */
+export interface GoogleAccessToken {
+  /** The OAuth access token to send to Google APIs. */
+  token: string
+  /** Scopes the user granted when connecting Google. */
+  scopes: string[]
+}
+
+/** Clerk's answer when listing a user's OAuth tokens: a bare array, or a paginated wrapper. */
+export type ClerkTokenList = ClerkTokenEntry[] | { data?: ClerkTokenEntry[] }
+
+/** One entry of Clerk's OAuth token list. */
+export interface ClerkTokenEntry {
+  token?: string
+  scopes?: string[]
+}

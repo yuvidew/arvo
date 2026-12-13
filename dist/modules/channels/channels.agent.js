@@ -3,6 +3,7 @@ import { anthropic } from '@ai-sdk/anthropic';
 import { chat, defaultStorage } from '@trigger.dev/sdk/ai';
 import { pruneMessages, stepCountIs } from 'ai';
 import { SANDBOX_INSTRUCTIONS } from '../daytona/index.js';
+import { GOOGLE_INSTRUCTIONS } from '../google/index.js';
 import { LIVE_DATA_INSTRUCTIONS, liveDataTools } from '../firecrawl/index.js';
 import { AI_MODEL_ID, MAX_AGENT_STEPS } from './channels.constants.js';
 /**
@@ -11,8 +12,11 @@ import { AI_MODEL_ID, MAX_AGENT_STEPS } from './channels.constants.js';
  * @returns Base persona plus the computer and live-web instructions.
  */
 export const buildSystemPrompt = (surfaceName) => `You are a helpful assistant in ${surfaceName}. Keep replies short and plain text (no markdown tables or headings).
+Current date and time (UTC): ${new Date().toISOString()}
 
 ${SANDBOX_INSTRUCTIONS}
+
+${GOOGLE_INSTRUCTIONS}
 
 ${LIVE_DATA_INSTRUCTIONS}`;
 /**
@@ -25,7 +29,6 @@ ${LIVE_DATA_INSTRUCTIONS}`;
  */
 export const createChannelAgent = ({ id, channel, channelTools, surfaceName }) => {
     const tools = { ...liveDataTools, ...channelTools };
-    const system = buildSystemPrompt(surfaceName);
     return chat.agent({
         id,
         channels: [channel],
@@ -45,7 +48,8 @@ export const createChannelAgent = ({ id, channel, channelTools, surfaceName }) =
         // streamText comes from the run argument so transcript/system-prompt options are applied
         streamText({
             model: anthropic(AI_MODEL_ID),
-            system,
+            // Built per turn so "now" is current even when the worker has been alive for hours
+            system: buildSystemPrompt(surfaceName),
             messages,
             tools,
             // Cap tool loops so one question cannot burn unbounded credits

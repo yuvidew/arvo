@@ -4,6 +4,7 @@ import { tool } from 'ai'
 import { z } from 'zod'
 import { toSafeFileName } from '../../shared/utils/file-names.js'
 import { createSandboxTools, OUTPUTS_DIR, readSandboxFile, safely, UPLOADS_DIR, writeSandboxFile } from '../daytona/index.js'
+import { createGoogleTools } from '../google/index.js'
 import { DEFAULT_MAX_UPLOAD_BYTES } from './channels.constants.js'
 
 /** What a channel supplies so the shared file tools can work on its platform. */
@@ -34,6 +35,8 @@ export const createChannelTools = ({
   maxUploadBytes = DEFAULT_MAX_UPLOAD_BYTES
 }: ChannelToolOptions) => ({
   ...createSandboxTools(getOwnerKey),
+  // The owner key is the Clerk user id, which is also how we find that person's Google account
+  ...createGoogleTools(getOwnerKey),
 
   importUserFile: tool({
     description:

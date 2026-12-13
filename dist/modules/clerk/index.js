@@ -1,3 +1,3 @@
-// Public entry point of the clerk module: the device authorization flow.
-export { getClerkUserId, pollDeviceToken, startDeviceAuthorization } from './clerk.service.js';
+// Public entry point of the clerk module: the device authorization flow and reading a user's Google token.
+export { getClerkUserId, getGoogleAccessToken, pollDeviceToken, startDeviceAuthorization } from './clerk.service.js';
 export { SLOW_DOWN_INCREMENT_SECONDS } from './clerk.constants.js';

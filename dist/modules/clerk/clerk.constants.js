@@ -14,5 +14,11 @@ export const DEVICE_AUTHORIZATION_PATH = '/oauth/device_authorization';
 export const TOKEN_PATH = '/oauth/token';
 /** Frontend API path that returns the signed-in user's profile for an access token. */
 export const USERINFO_PATH = '/oauth/userinfo';
+/** Env var holding Clerk's secret key, used for Backend API calls such as reading a user's Google token. */
+export const ENV_CLERK_SECRET_KEY = 'CLERK_SECRET_KEY';
+/** Base URL of Clerk's Backend API. */
+export const CLERK_BACKEND_API_URL = 'https://api.clerk.com/v1';
+/** Provider ids Clerk may use for "Google", newest first (older instances still use the "oauth_" form). */
+export const GOOGLE_PROVIDER_IDS = ['google', 'oauth_google'];
 /** Seconds added to the polling interval each time Clerk answers "slow_down" (per RFC 8628). */
 export const SLOW_DOWN_INCREMENT_SECONDS = 5;
