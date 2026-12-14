@@ -1,0 +1,148 @@
+// Business logic for the pipedream module: Connect Links and running app tools through Pipedream's MCP server.
+
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
+import { PipedreamClient } from '@pipedream/sdk'
+import { requireEnv } from '../../shared/config/env.js'
+import { limitJson, truncateText } from '../../shared/utils/truncate.js'
+import {
+  CONNECT_LINK_APP_PARAM,
+  ENV_PIPEDREAM_CLIENT_ID,
+  ENV_PIPEDREAM_CLIENT_SECRET,
+  ENV_PIPEDREAM_ENVIRONMENT,
+  ENV_PIPEDREAM_PROJECT_ID,
+  MAX_APP_RESULT_CHARS,
+  MAX_TOOL_DESCRIPTION_CHARS,
+  MCP_CLIENT_INFO,
+  PIPEDREAM_ENVIRONMENTS,
+  PIPEDREAM_MCP_URL
+} from './pipedream.constants.js'
+import type { AppToolSummary, ConnectLinkResult, RunAppToolInput } from './pipedream.types.js'
+import { assertAllowedApp } from './utils/assert-allowed-app.js'
+
+type Environment = (typeof PIPEDREAM_ENVIRONMENTS)[number]
+
+/** Created on first use so the app starts even when Pipedream is not configured. */
+let cachedClient: PipedreamClient | null = null
+
+/**
+ * Reads and checks the Pipedream environment name.
+ * @returns "development" or "production".
+ * @throws If the variable is missing or has another value.
+ */
+const getEnvironment = (): Environment => {
+  const value = requireEnv(ENV_PIPEDREAM_ENVIRONMENT)
+  if (!(PIPEDREAM_ENVIRONMENTS as readonly string[]).includes(value)) {
+    throw new Error(`${ENV_PIPEDREAM_ENVIRONMENT} must be one of: ${PIPEDREAM_ENVIRONMENTS.join(', ')}.`)
+  }
+  return value as Environment
+}
+
+/**
+ * Returns the shared Pipedream SDK client, creating it on first use.
+ * @returns The client, which refreshes its own access token.
+ * @throws If a Pipedream environment variable is missing.
+ */
+const getPipedreamClient = (): PipedreamClient => {
+  cachedClient ??= new PipedreamClient({
+    projectEnvironment: getEnvironment(),
+    clientId: requireEnv(ENV_PIPEDREAM_CLIENT_ID),
+    clientSecret: requireEnv(ENV_PIPEDREAM_CLIENT_SECRET),
+    projectId: requireEnv(ENV_PIPEDREAM_PROJECT_ID)
+  })
+  return cachedClient
+}
+
+/**
+ * Checks whether the user has already connected an app.
+ * @param userId - The Clerk user id, used as Pipedream's external user id.
+ * @param app - The app slug, e.g. "notion".
+ * @returns True when at least one connected account exists for that app.
+ */
+const hasConnectedAccount = async (userId: string, app: string): Promise<boolean> => {
+  const accounts = await getPipedreamClient().accounts.list({ externalUserId: userId, app })
+  // Only the first item matters, so stop iterating as soon as one account shows up
+  for await (const _account of accounts) return true
+  return false
+}
+
+/**
+ * Tells the agent whether an app is connected, and gives a Connect Link when it is not.
+ * @param userId - The Clerk user id, used as Pipedream's external user id.
+ * @param app - The app slug, e.g. "notion".
+ * @returns `connected: true`, or `connected: false` with the link the customer must open.
+ * @throws If the app is not allowed or Pipedream rejects the request.
+ */
+export const createConnectLink = async (userId: string, app: string): Promise<ConnectLinkResult> => {
+  const slug = assertAllowedApp(app)
+  if (await hasConnectedAccount(userId, slug)) return { connected: true }
+  const { connectLinkUrl, expiresAt } = await getPipedreamClient().tokens.create({ externalUserId: userId })
+  // The app parameter makes the page open straight on that app's connect screen
+  const url = new URL(connectLinkUrl)
+  url.searchParams.set(CONNECT_LINK_APP_PARAM, slug)
+  return { connected: false, connectLink: url.toString(), expiresAt: expiresAt ? new Date(expiresAt).toISOString() : undefined }
+}
+
+/**
+ * Opens an MCP session for one user and app, runs a callback, and always closes the session.
+ * @param userId - The Clerk user id, used as Pipedream's external user id.
+ * @param app - The app slug, e.g. "notion".
+ * @param fn - Work to run with the connected MCP client.
+ * @returns Whatever the callback returns.
+ */
+const withMcpClient = async <T>(userId: string, app: string, fn: (client: Client) => Promise<T>): Promise<T> => {
+  const slug = assertAllowedApp(app)
+  const pipedream = getPipedreamClient()
+  const transport = new StreamableHTTPClientTransport(new URL(PIPEDREAM_MCP_URL), {
+    requestInit: {
+      headers: {
+        Authorization: `Bearer ${await pipedream.rawAccessToken}`,
+        'x-pd-project-id': requireEnv(ENV_PIPEDREAM_PROJECT_ID),
+        'x-pd-environment': getEnvironment(),
+        'x-pd-external-user-id': userId,
+        'x-pd-app-slug': slug
+      }
+    }
+  })
+  const client = new Client(MCP_CLIENT_INFO)
+  await client.connect(transport)
+  try {
+    return await fn(client)
+  } finally {
+    // Always release the connection, even when the tool call throws
+    await client.close().catch(() => undefined)
+  }
+}
+
+/**
+ * Lists the tools an app offers, with their inputs, so the model can pick one without guessing.
+ * @param userId - The Clerk user id.
+ * @param app - The app slug, e.g. "notion".
+ * @returns Tool names, short descriptions and input schemas.
+ */
+export const listAppTools = async (userId: string, app: string): Promise<AppToolSummary[]> =>
+  withMcpClient(userId, app, async (client) => {
+    const { tools } = await client.listTools()
+    return tools.map((tool) => ({
+      name: tool.name,
+      description: truncateText(tool.description ?? '', MAX_TOOL_DESCRIPTION_CHARS),
+      inputSchema: tool.inputSchema
+    }))
+  })
+
+/**
+ * Runs one app tool for a user. When the user has not connected the app, Pipedream's answer
+ * carries a connect link, which is passed back to the model as the result.
+ * @param userId - The Clerk user id.
+ * @param input - The app, the tool name and its arguments.
+ * @returns The tool's content (size-limited) and whether it reported an error.
+ */
+export const runAppTool = async (
+  userId: string,
+  { app, toolName, args = {} }: RunAppToolInput
+): Promise<{ result: unknown; isError: boolean; truncated: boolean }> =>
+  withMcpClient(userId, app, async (client) => {
+    const response = await client.callTool({ name: toolName, arguments: args })
+    const { value, truncated } = limitJson(response.content, MAX_APP_RESULT_CHARS)
+    return { result: value, isError: response.isError === true, truncated }
+  })

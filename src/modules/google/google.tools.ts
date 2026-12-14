@@ -2,7 +2,7 @@
 
 import { tool } from 'ai'
 import { z } from 'zod'
-import { safely } from '../daytona/index.js'
+import { safely } from '../../shared/utils/safely.js'
 import { DEFAULT_MEETING_MINUTES, MAX_ATTENDEES, MAX_MEETING_MINUTES } from './google.constants.js'
 import { createMeetMeeting } from './google.service.js'
 import type { GoogleUserGetter } from './google.types.js'

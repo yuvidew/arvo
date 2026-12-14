@@ -1,23 +1,9 @@
 // AI SDK tool definitions that let a chat agent look things up on the live web.
 import { tool } from 'ai';
 import { z } from 'zod';
+import { safely } from '../../shared/utils/safely.js';
 import { MAX_WEB_RESULT_LIMIT } from './firecrawl.constants.js';
 import { findDataTools, readPage, runDataTool, searchWeb } from './firecrawl.service.js';
-/**
- * Wraps a service call so a failure becomes a result the model can react to
- * (retry differently, or tell the customer) instead of crashing the turn.
- * @param fn - The async work to run.
- * @returns The work's result, or `{ error }` when it throws.
- */
-const safely = async (fn) => {
-    try {
-        return await fn();
-    }
-    catch (err) {
-        // Message only: never leak keys or stack traces into the transcript
-        return { error: err instanceof Error ? err.message : 'Lookup failed.' };
-    }
-};
 /** Tools exposed to the chat agent. Declared once and reused on chat.agent and streamText. */
 export const liveDataTools = {
     findDataTools: tool({

@@ -2,22 +2,8 @@
 import { tool } from 'ai';
 import { z } from 'zod';
 import { DEFAULT_COMMAND_TIMEOUT_SECONDS, MAX_COMMAND_TIMEOUT_SECONDS, SCREENSHOT_MEDIA_TYPE } from './daytona.constants.js';
+import { safely } from '../../shared/utils/safely.js';
 import { readSandboxText, runCommand, runDesktopAction, writeSandboxFile } from './daytona.service.js';
-/**
- * Wraps a service call so a failure becomes a result the model can react to
- * (fix the command, try another route) instead of crashing the turn.
- * @param fn - The async work to run.
- * @returns The work's result, or `{ error }` when it throws.
- */
-export const safely = async (fn) => {
-    try {
-        return await fn();
-    }
-    catch (err) {
-        // Message only: never leak keys or stack traces into the transcript
-        return { error: err instanceof Error ? err.message : 'The computer could not do that.' };
-    }
-};
 /**
  * Builds the computer tools for a chat agent.
  * The key getter is called on every tool call, so one tool set serves every chat.

@@ -5,6 +5,7 @@ import { chat, defaultStorage } from '@trigger.dev/sdk/ai'
 import { pruneMessages, stepCountIs, type ToolSet } from 'ai'
 import { SANDBOX_INSTRUCTIONS } from '../daytona/index.js'
 import { GOOGLE_INSTRUCTIONS } from '../google/index.js'
+import { PIPEDREAM_INSTRUCTIONS } from '../pipedream/index.js'
 import { LIVE_DATA_INSTRUCTIONS, liveDataTools } from '../firecrawl/index.js'
 import { AI_MODEL_ID, MAX_AGENT_STEPS } from './channels.constants.js'
 
@@ -35,6 +36,8 @@ Current date and time (UTC): ${new Date().toISOString()}
 ${SANDBOX_INSTRUCTIONS}
 
 ${GOOGLE_INSTRUCTIONS}
+
+${PIPEDREAM_INSTRUCTIONS}
 
 ${LIVE_DATA_INSTRUCTIONS}`
 
