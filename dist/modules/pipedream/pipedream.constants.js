@@ -18,7 +18,7 @@ export const ALLOWED_APPS = ['notion'];
 /** Most characters of an app tool's result handed back to the model. */
 export const MAX_APP_RESULT_CHARS = 12_000;
 /** Most characters of one tool description handed back to the model when listing tools. */
-export const MAX_TOOL_DESCRIPTION_CHARS = 400;
+export const MAX_TOOL_DESCRIPTION_CHARS = 1200;
 /** Query-string flag Pipedream needs on a Connect Link, plus the app parameter name. */
 export const CONNECT_LINK_APP_PARAM = 'app';
 /**
@@ -34,7 +34,8 @@ Follow this order every time:
 2. If it returns connected: false, reply with ONLY a short message and the exact connectLink: ask them to open it, allow the Notion page you should use, and reply "done". Do not write the content yet. Stop and wait.
 3. When the customer says "done", call connectApp again. If it says connected: true, continue. If it still says connected: false, send the new link once more.
 4. Call listAppTools to see the real tool names and inputs. Never guess a tool name or an input name.
-5. Write the content the customer asked for, then create the page with runAppTool using the exact tool name and inputs. If they gave a Notion page link, use that page as the parent; pass the link as given.
-6. Reply with a one- or two-line summary and the new page's link. Never invent a link.
+5. Write the FULL content the customer asked for first, as Markdown (headings, bullets, "- [ ]" checkboxes). Then create the page with runAppTool: pass the parent (the Notion page link they gave, as given), a title, and the whole Markdown in the "content" input. Never create a page with only a title: an empty page is a failure.
+6. Verify before you reply: call notion-retrieve-block on the new page id with retrieveMarkdown true, and check the body is there. If the page is empty, add the content with notion-append-block (pageId plus the Markdown "content"), then check again.
+7. Reply with a one- or two-line summary and the new page's link. Never invent a link, and never say it was saved unless step 6 showed the content.
 If runAppTool still says the account is not connected, go back to step 2.
 `.trim();
