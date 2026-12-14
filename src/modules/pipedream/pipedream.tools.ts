@@ -3,11 +3,11 @@
 import { tool } from 'ai'
 import { z } from 'zod'
 import { safely } from '../../shared/utils/safely.js'
-import { createConnectLink, listAppTools, runAppTool } from './pipedream.service.js'
+import { createConnectLink, listAppTools, runAppTool, searchApps } from './pipedream.service.js'
 import type { PipedreamUserGetter } from './pipedream.types.js'
 
-/** App slug field shared by all three tools. */
-const appField = z.string().describe('App slug, e.g. "notion".')
+/** App slug field shared by the app tools. */
+const appField = z.string().describe('App slug from searchApps, e.g. "notion" or "google_sheets".')
 
 /**
  * Builds the app tools for a chat agent.
@@ -16,6 +16,13 @@ const appField = z.string().describe('App slug, e.g. "notion".')
  * @returns Tools to spread into the agent's tool set.
  */
 export const createPipedreamTools = (getUserId: PipedreamUserGetter) => ({
+  searchApps: tool({
+    description:
+      'Search the 3,000+ apps available (Notion, Gmail, Slack, GitHub, Google Sheets and more) by name. Returns each app\'s exact slug, which every other app tool needs. Call it whenever you are not sure of a slug.',
+    inputSchema: z.object({ query: z.string().min(1).describe('Words from the app name, e.g. "google sheets".') }),
+    execute: ({ query }) => safely(() => searchApps(query), 'Could not search the apps.')
+  }),
+
   connectApp: tool({
     description:
       "Check whether the customer has connected one of their apps (for example Notion). Returns connected: true, or connected: false with a link the customer must open. Call it FIRST whenever a request needs an app.",

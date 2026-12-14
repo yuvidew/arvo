@@ -4,8 +4,8 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { PipedreamClient } from '@pipedream/sdk';
 import { requireEnv } from '../../shared/config/env.js';
 import { limitJson, truncateText } from '../../shared/utils/truncate.js';
-import { CONNECT_LINK_APP_PARAM, ENV_PIPEDREAM_CLIENT_ID, ENV_PIPEDREAM_CLIENT_SECRET, ENV_PIPEDREAM_ENVIRONMENT, ENV_PIPEDREAM_PROJECT_ID, MAX_APP_RESULT_CHARS, MAX_TOOL_DESCRIPTION_CHARS, MCP_CLIENT_INFO, PIPEDREAM_ENVIRONMENTS, PIPEDREAM_MCP_URL } from './pipedream.constants.js';
-import { assertAllowedApp } from './utils/assert-allowed-app.js';
+import { CONNECT_LINK_APP_PARAM, ENV_PIPEDREAM_CLIENT_ID, ENV_PIPEDREAM_CLIENT_SECRET, ENV_PIPEDREAM_ENVIRONMENT, ENV_PIPEDREAM_PROJECT_ID, MAX_APP_DESCRIPTION_CHARS, MAX_APP_RESULT_CHARS, MAX_APP_SEARCH_RESULTS, MAX_TOOL_DESCRIPTION_CHARS, MCP_CLIENT_INFO, PIPEDREAM_ENVIRONMENTS, PIPEDREAM_MCP_URL } from './pipedream.constants.js';
+import { assertValidAppSlug } from './utils/assert-valid-app-slug.js';
 /** Created on first use so the app starts even when Pipedream is not configured. */
 let cachedClient = null;
 /**
@@ -35,6 +35,35 @@ const getPipedreamClient = () => {
     return cachedClient;
 };
 /**
+ * Searches Pipedream's catalogue so the agent can find an app's exact slug.
+ * @param query - Words from the app's name, e.g. "google sheets".
+ * @returns Up to MAX_APP_SEARCH_RESULTS apps with their slug, name and short description.
+ */
+export const searchApps = async (query) => {
+    const client = getPipedreamClient();
+    // Pipedream's text search is fuzzy and can bury the obvious match, so also try the query as an exact slug
+    const exactSlug = query.trim().toLowerCase().replace(/\s+/g, '_');
+    const [exact, page] = await Promise.all([
+        client.apps.retrieve(exactSlug).catch(() => null),
+        client.apps.list({ q: query, limit: MAX_APP_SEARCH_RESULTS })
+    ]);
+    const apps = [];
+    const add = (app) => {
+        if (apps.some((existing) => existing.nameSlug === app.nameSlug))
+            return;
+        apps.push({ nameSlug: app.nameSlug, name: app.name, description: truncateText(app.description ?? '', MAX_APP_DESCRIPTION_CHARS) });
+    };
+    if (exact?.data)
+        add(exact.data);
+    for await (const app of page) {
+        add(app);
+        // The pager keeps fetching pages, so stop once we have enough
+        if (apps.length >= MAX_APP_SEARCH_RESULTS)
+            break;
+    }
+    return apps;
+};
+/**
  * Checks whether the user has already connected an app.
  * @param userId - The Clerk user id, used as Pipedream's external user id.
  * @param app - The app slug, e.g. "notion".
@@ -52,10 +81,10 @@ const hasConnectedAccount = async (userId, app) => {
  * @param userId - The Clerk user id, used as Pipedream's external user id.
  * @param app - The app slug, e.g. "notion".
  * @returns `connected: true`, or `connected: false` with the link the customer must open.
- * @throws If the app is not allowed or Pipedream rejects the request.
+ * @throws If the slug is malformed or Pipedream rejects the request.
  */
 export const createConnectLink = async (userId, app) => {
-    const slug = assertAllowedApp(app);
+    const slug = assertValidAppSlug(app);
     if (await hasConnectedAccount(userId, slug))
         return { connected: true };
     const { connectLinkUrl, expiresAt } = await getPipedreamClient().tokens.create({ externalUserId: userId });
@@ -72,7 +101,7 @@ export const createConnectLink = async (userId, app) => {
  * @returns Whatever the callback returns.
  */
 const withMcpClient = async (userId, app, fn) => {
-    const slug = assertAllowedApp(app);
+    const slug = assertValidAppSlug(app);
     const pipedream = getPipedreamClient();
     const transport = new StreamableHTTPClientTransport(new URL(PIPEDREAM_MCP_URL), {
         requestInit: {

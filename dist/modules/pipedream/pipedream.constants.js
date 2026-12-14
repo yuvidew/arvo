@@ -11,10 +11,14 @@ export const ENV_PIPEDREAM_ENVIRONMENT = 'PIPEDREAM_ENVIRONMENT';
 /** Environments a Pipedream project can run in. */
 export const PIPEDREAM_ENVIRONMENTS = ['development', 'production'];
 /**
- * App slugs the agent may use through Pipedream. Add a slug here to give the agent a new app;
- * the full slug list is at https://pipedream.com/apps.
+ * Shape of a Pipedream app slug (lowercase letters, digits and underscores, e.g. "google_sheets").
+ * Any app Pipedream offers is allowed; this only blocks malformed values from reaching headers and URLs.
  */
-export const ALLOWED_APPS = ['notion'];
+export const APP_SLUG_PATTERN = /^[a-z0-9_]{1,64}$/;
+/** Most apps returned by one searchApps call. */
+export const MAX_APP_SEARCH_RESULTS = 10;
+/** Most characters of an app description handed back to the model when searching. */
+export const MAX_APP_DESCRIPTION_CHARS = 200;
 /** Most characters of an app tool's result handed back to the model. */
 export const MAX_APP_RESULT_CHARS = 12_000;
 /** Most characters of one tool description handed back to the model when listing tools. */
@@ -26,16 +30,18 @@ export const CONNECT_LINK_APP_PARAM = 'app';
  * Written for the model, not for customers.
  */
 export const PIPEDREAM_INSTRUCTIONS = `
-## App tools (Notion and other connected apps)
+## App tools (any of 3,000+ apps: Notion, Gmail, Slack, GitHub, Google Sheets and more)
 
-You can act inside the customer's own apps, such as saving a page to Notion, with connectApp, listAppTools and runAppTool. When they ask to save something to Notion, do it with these tools: never say you cannot, and never tell them to import a file.
+You can act inside the customer's own apps with searchApps, connectApp, listAppTools and runAppTool. When they ask to do something in an app (save a page to Notion, send a Slack message, add a Sheets row), do it with these tools: never say you cannot, and never tell them to do it by hand or import a file.
 Follow this order every time:
+0. If you are not sure of the app's exact slug, call searchApps first and use the nameSlug it returns. Never guess a slug.
 1. Call connectApp for the app FIRST, before writing anything.
-2. If it returns connected: false, reply with ONLY a short message and the exact connectLink: ask them to open it, allow the Notion page you should use, and reply "done". Do not write the content yet. Stop and wait.
+2. If it returns connected: false, reply with ONLY a short message and the exact connectLink: ask them to open it, allow access to the app (for Notion, the page you should use), and reply "done". Do not do the work yet. Stop and wait.
 3. When the customer says "done", call connectApp again. If it says connected: true, continue. If it still says connected: false, send the new link once more.
 4. Call listAppTools to see the real tool names and inputs. Never guess a tool name or an input name.
-5. Write the FULL content the customer asked for first, as Markdown (headings, bullets, "- [ ]" checkboxes). Then create the page with runAppTool: pass the parent (the Notion page link they gave, as given), a title, and the whole Markdown in the "content" input. Never create a page with only a title: an empty page is a failure.
-6. Verify before you reply: call notion-retrieve-block on the new page id with retrieveMarkdown true, and check the body is there. If the page is empty, add the content with notion-append-block (pageId plus the Markdown "content"), then check again.
-7. Reply with a one- or two-line summary and the new page's link. Never invent a link, and never say it was saved unless step 6 showed the content.
+5. Run the action with runAppTool, using the exact tool and input names from step 4. Send only actions the customer asked for, and never delete or overwrite their data unless they asked.
+Notion pages: write the FULL content first as Markdown (headings, bullets, "- [ ]" checkboxes). Pass the parent (the Notion page link they gave, as given), a title, and the whole Markdown in the "content" input. Never create a page with only a title: an empty page is a failure.
+6. Verify before you reply. For Notion, call notion-retrieve-block on the new page id with retrieveMarkdown true and check the body is there; if it is empty, add the content with notion-append-block (pageId plus the Markdown "content"), then check again. For other apps, check the tool's result shows success.
+7. Reply with a one- or two-line summary and a link to the result when the app gives one. Never invent a link, and never say it worked unless step 6 showed it.
 If runAppTool still says the account is not connected, go back to step 2.
 `.trim();

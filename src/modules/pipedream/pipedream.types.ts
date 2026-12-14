@@ -1,12 +1,17 @@
 // Types for the pipedream module.
 
-import type { ALLOWED_APPS } from './pipedream.constants.js'
-
 /** Returns the Clerk user id whose connected apps to use. */
 export type PipedreamUserGetter = () => string
 
-/** An app slug the agent is allowed to use, e.g. "notion". */
-export type AllowedApp = (typeof ALLOWED_APPS)[number]
+/** One app found in Pipedream's catalogue, as shown to the model. */
+export interface AppSummary {
+  /** The slug to pass to connectApp, listAppTools and runAppTool, e.g. "google_sheets". */
+  nameSlug: string
+  /** Display name, e.g. "Google Sheets". */
+  name: string
+  /** What the app does (shortened). */
+  description: string
+}
 
 /** One app tool, as shown to the model. */
 export interface AppToolSummary {
