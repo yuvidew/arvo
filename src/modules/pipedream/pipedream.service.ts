@@ -8,6 +8,7 @@ import { limitJson, truncateText } from '../../shared/utils/truncate.js'
 import {
   CONNECT_LINK_APP_PARAM,
   GMAIL_APP_SLUG,
+  GMAIL_SEND_TOOL_NAME,
   GMAIL_SEND_URL,
   ENV_PIPEDREAM_CLIENT_ID,
   ENV_PIPEDREAM_CLIENT_SECRET,
@@ -173,11 +174,46 @@ export const listAppTools = async (userId: string, app: string): Promise<AppTool
 /**
  * Runs one app tool for a user. When the user has not connected the app, Pipedream's answer
  * carries a connect link, which is passed back to the model as the result.
+ * Gmail's send-email tool is rerouted to {@link sendGmail}, because Pipedream's own component
+ * fails with a File Stash 503 before sending anything.
  * @param userId - The Clerk user id.
  * @param input - The app, the tool name and its arguments.
  * @returns The tool's content (size-limited) and whether it reported an error.
  */
 export const runAppTool = async (
+  userId: string,
+  { app, toolName, args = {} }: RunAppToolInput
+): Promise<{ result: unknown; isError: boolean; truncated: boolean }> => {
+  if (app.trim().toLowerCase() === GMAIL_APP_SLUG && toolName === GMAIL_SEND_TOOL_NAME) {
+    // The model picked the broken tool: send through the proxy instead, with the same inputs
+    const result = await sendGmail(userId, {
+      to: toStringList(args.to),
+      cc: toStringList(args.cc),
+      bcc: toStringList(args.bcc),
+      subject: String(args.subject ?? ''),
+      body: String(args.body ?? ''),
+      html: args.bodyType === 'html'
+    })
+    return { result, isError: false, truncated: false }
+  }
+  return runMcpTool(userId, { app, toolName, args })
+}
+
+/**
+ * Turns a tool argument into a list of strings (the model may send one address as a string).
+ * @param value - An array, a single string, or nothing.
+ * @returns The strings, or an empty list.
+ */
+const toStringList = (value: unknown): string[] =>
+  Array.isArray(value) ? value.map(String) : typeof value === 'string' && value ? [value] : []
+
+/**
+ * Runs one app tool through Pipedream's MCP server.
+ * @param userId - The Clerk user id.
+ * @param input - The app, the tool name and its arguments.
+ * @returns The tool's content (size-limited) and whether it reported an error.
+ */
+const runMcpTool = async (
   userId: string,
   { app, toolName, args = {} }: RunAppToolInput
 ): Promise<{ result: unknown; isError: boolean; truncated: boolean }> =>

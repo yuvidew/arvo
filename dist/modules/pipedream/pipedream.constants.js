@@ -55,3 +55,5 @@ export const GMAIL_SEND_URL = 'https://gmail.googleapis.com/gmail/v1/users/me/me
 export const MAX_EMAIL_RECIPIENTS = 10;
 /** Longest email subject the agent may send. */
 export const MAX_EMAIL_SUBJECT_CHARS = 200;
+/** Pipedream's Gmail send-email tool name, which is rerouted through the proxy. */
+export const GMAIL_SEND_TOOL_NAME = 'gmail-send-email';

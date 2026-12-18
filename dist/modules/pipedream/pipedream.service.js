@@ -4,7 +4,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { PipedreamClient } from '@pipedream/sdk';
 import { requireEnv } from '../../shared/config/env.js';
 import { limitJson, truncateText } from '../../shared/utils/truncate.js';
-import { CONNECT_LINK_APP_PARAM, GMAIL_APP_SLUG, GMAIL_SEND_URL, ENV_PIPEDREAM_CLIENT_ID, ENV_PIPEDREAM_CLIENT_SECRET, ENV_PIPEDREAM_ENVIRONMENT, ENV_PIPEDREAM_PROJECT_ID, MAX_APP_DESCRIPTION_CHARS, MAX_APP_RESULT_CHARS, MAX_APP_SEARCH_RESULTS, MAX_TOOL_DESCRIPTION_CHARS, MCP_CLIENT_INFO, PIPEDREAM_ENVIRONMENTS, PIPEDREAM_MCP_URL } from './pipedream.constants.js';
+import { CONNECT_LINK_APP_PARAM, GMAIL_APP_SLUG, GMAIL_SEND_TOOL_NAME, GMAIL_SEND_URL, ENV_PIPEDREAM_CLIENT_ID, ENV_PIPEDREAM_CLIENT_SECRET, ENV_PIPEDREAM_ENVIRONMENT, ENV_PIPEDREAM_PROJECT_ID, MAX_APP_DESCRIPTION_CHARS, MAX_APP_RESULT_CHARS, MAX_APP_SEARCH_RESULTS, MAX_TOOL_DESCRIPTION_CHARS, MCP_CLIENT_INFO, PIPEDREAM_ENVIRONMENTS, PIPEDREAM_MCP_URL } from './pipedream.constants.js';
 import { assertValidAppSlug } from './utils/assert-valid-app-slug.js';
 import { buildGmailRaw } from './utils/build-gmail-raw.js';
 /** Created on first use so the app starts even when Pipedream is not configured. */
@@ -149,11 +149,40 @@ export const listAppTools = async (userId, app) => withMcpClient(userId, app, as
 /**
  * Runs one app tool for a user. When the user has not connected the app, Pipedream's answer
  * carries a connect link, which is passed back to the model as the result.
+ * Gmail's send-email tool is rerouted to {@link sendGmail}, because Pipedream's own component
+ * fails with a File Stash 503 before sending anything.
  * @param userId - The Clerk user id.
  * @param input - The app, the tool name and its arguments.
  * @returns The tool's content (size-limited) and whether it reported an error.
  */
-export const runAppTool = async (userId, { app, toolName, args = {} }) => withMcpClient(userId, app, async (client) => {
+export const runAppTool = async (userId, { app, toolName, args = {} }) => {
+    if (app.trim().toLowerCase() === GMAIL_APP_SLUG && toolName === GMAIL_SEND_TOOL_NAME) {
+        // The model picked the broken tool: send through the proxy instead, with the same inputs
+        const result = await sendGmail(userId, {
+            to: toStringList(args.to),
+            cc: toStringList(args.cc),
+            bcc: toStringList(args.bcc),
+            subject: String(args.subject ?? ''),
+            body: String(args.body ?? ''),
+            html: args.bodyType === 'html'
+        });
+        return { result, isError: false, truncated: false };
+    }
+    return runMcpTool(userId, { app, toolName, args });
+};
+/**
+ * Turns a tool argument into a list of strings (the model may send one address as a string).
+ * @param value - An array, a single string, or nothing.
+ * @returns The strings, or an empty list.
+ */
+const toStringList = (value) => Array.isArray(value) ? value.map(String) : typeof value === 'string' && value ? [value] : [];
+/**
+ * Runs one app tool through Pipedream's MCP server.
+ * @param userId - The Clerk user id.
+ * @param input - The app, the tool name and its arguments.
+ * @returns The tool's content (size-limited) and whether it reported an error.
+ */
+const runMcpTool = async (userId, { app, toolName, args = {} }) => withMcpClient(userId, app, async (client) => {
     const response = await client.callTool({ name: toolName, arguments: args });
     const { value, truncated } = limitJson(response.content, MAX_APP_RESULT_CHARS);
     return { result: value, isError: response.isError === true, truncated };
