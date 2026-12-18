@@ -52,9 +52,21 @@ Follow this order every time:
 4. Call listAppTools to see the real tool names and inputs. Never guess a tool name or an input name.
 5. Run the action with runAppTool, using the exact tool and input names from step 4. Send only actions the customer asked for, and never delete or overwrite their data unless they asked.
 Notion pages: write the FULL content first as Markdown (headings, bullets, "- [ ]" checkboxes). Pass the parent (the Notion page link they gave, as given), a title, and the whole Markdown in the "content" input. Never create a page with only a title: an empty page is a failure.
-Email, calendar, chat and every other app work the same way: search for the app, connect it, list its tools, then run the tool. To email something (a Notion page, a story, a file), connect "gmail" (or "microsoft_outlook"), pick its send-email tool from listAppTools, and put the real content in the email body, not only a link: a Notion link opens only for people inside the customer's workspace. Apps that use an API key instead of a login also connect through the same connectLink: the page asks the customer for the key.
+Email, calendar, chat and every other app work the same way: search for the app, connect it, list its tools, then run the tool. To email something (a Notion page, a story, a file), use the sendGmail tool (it connects Gmail with the same connectLink flow when needed; for Outlook use runAppTool), and put the real content in the email body, not only a link: a Notion link opens only for people inside the customer's workspace. Apps that use an API key instead of a login also connect through the same connectLink: the page asks the customer for the key.
 Never tell the customer an app cannot be connected, or that you have no tool for it, unless searchApps and connectApp actually failed. If one fails, quote its real error in plain words.
 6. Verify before you reply. For Notion, call notion-retrieve-block on the new page id with retrieveMarkdown true and check the body is there; if it is empty, add the content with notion-append-block (pageId plus the Markdown "content"), then check again. For other apps, check the tool's result shows success.
 7. Reply with a one- or two-line summary and a link to the result when the app gives one. Never invent a link, and never say it worked unless step 6 showed it.
 If runAppTool still says the account is not connected, go back to step 2.
 `.trim()
+
+/** App slug of Gmail in Pipedream's catalogue. */
+export const GMAIL_APP_SLUG = 'gmail'
+
+/** Gmail REST endpoint that sends a raw RFC 2822 message as the connected user. */
+export const GMAIL_SEND_URL = 'https://gmail.googleapis.com/gmail/v1/users/me/messages/send'
+
+/** Most recipients per field (to, cc, bcc) of one email, so a mistake cannot mass-mail. */
+export const MAX_EMAIL_RECIPIENTS = 10
+
+/** Longest email subject the agent may send. */
+export const MAX_EMAIL_SUBJECT_CHARS = 200

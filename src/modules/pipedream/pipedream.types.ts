@@ -39,3 +39,17 @@ export interface ConnectLinkResult {
   /** When the link stops working (ISO time), if known. */
   expiresAt?: string
 }
+
+/** What the agent supplies to send an email through the customer's Gmail. */
+export interface SendGmailInput {
+  to: string[]
+  cc?: string[]
+  bcc?: string[]
+  subject: string
+  /** Message text, or HTML when `html` is true. */
+  body: string
+  html?: boolean
+}
+
+/** Result of sendGmail: sent, or a connect link when Gmail is not connected yet. */
+export type SendGmailResult = { sent: true; messageId: string } | ConnectLinkResult

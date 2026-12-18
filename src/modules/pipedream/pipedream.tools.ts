@@ -2,7 +2,8 @@
 
 import { tool } from 'ai'
 import { z } from 'zod'
-import { createConnectLink, listAppTools, runAppTool, searchApps } from './pipedream.service.js'
+import { MAX_EMAIL_RECIPIENTS, MAX_EMAIL_SUBJECT_CHARS } from './pipedream.constants.js'
+import { createConnectLink, listAppTools, runAppTool, searchApps, sendGmail } from './pipedream.service.js'
 import type { PipedreamUserGetter } from './pipedream.types.js'
 import { explainPipedreamError } from './utils/explain-pipedream-error.js'
 import { logPipedreamFailure } from './utils/log-pipedream-failure.js'
@@ -64,5 +65,19 @@ export const createPipedreamTools = (getUserId: PipedreamUserGetter) => ({
       args: z.record(z.string(), z.unknown()).optional().describe("Inputs matching the tool's schema.")
     }),
     execute: (input) => run('runAppTool', () => runAppTool(getUserId(), input), 'The app tool failed.')
+  }),
+
+  sendGmail: tool({
+    description:
+      "Send an email from the customer's own Gmail. Use this for every 'email this to...' request instead of runAppTool with a Gmail tool. Put the real content in the body. If Gmail is not connected it returns connected: false with a link, like connectApp.",
+    inputSchema: z.object({
+      to: z.array(z.string().email()).min(1).max(MAX_EMAIL_RECIPIENTS).describe('Recipient addresses the customer gave you.'),
+      cc: z.array(z.string().email()).max(MAX_EMAIL_RECIPIENTS).optional(),
+      bcc: z.array(z.string().email()).max(MAX_EMAIL_RECIPIENTS).optional(),
+      subject: z.string().min(1).max(MAX_EMAIL_SUBJECT_CHARS),
+      body: z.string().min(1).describe('Plain text by default, or HTML when html is true.'),
+      html: z.boolean().optional().describe('True only when body is HTML.')
+    }),
+    execute: (input) => run('sendGmail', () => sendGmail(getUserId(), input), 'Could not send the email.')
   })
 })

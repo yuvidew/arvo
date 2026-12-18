@@ -7,6 +7,8 @@ import { requireEnv } from '../../shared/config/env.js'
 import { limitJson, truncateText } from '../../shared/utils/truncate.js'
 import {
   CONNECT_LINK_APP_PARAM,
+  GMAIL_APP_SLUG,
+  GMAIL_SEND_URL,
   ENV_PIPEDREAM_CLIENT_ID,
   ENV_PIPEDREAM_CLIENT_SECRET,
   ENV_PIPEDREAM_ENVIRONMENT,
@@ -19,8 +21,9 @@ import {
   PIPEDREAM_ENVIRONMENTS,
   PIPEDREAM_MCP_URL
 } from './pipedream.constants.js'
-import type { AppSummary, AppToolSummary, ConnectLinkResult, RunAppToolInput } from './pipedream.types.js'
+import type { AppSummary, AppToolSummary, ConnectLinkResult, RunAppToolInput, SendGmailInput, SendGmailResult } from './pipedream.types.js'
 import { assertValidAppSlug } from './utils/assert-valid-app-slug.js'
+import { buildGmailRaw } from './utils/build-gmail-raw.js'
 
 type Environment = (typeof PIPEDREAM_ENVIRONMENTS)[number]
 
@@ -83,17 +86,25 @@ export const searchApps = async (query: string): Promise<AppSummary[]> => {
 }
 
 /**
+ * Finds the id of the user's connected account for an app.
+ * @param userId - The Clerk user id, used as Pipedream's external user id.
+ * @param app - The app slug, e.g. "notion".
+ * @returns The first connected account's id, or null when the app is not connected.
+ */
+const findAccountId = async (userId: string, app: string): Promise<string | null> => {
+  const accounts = await getPipedreamClient().accounts.list({ externalUserId: userId, app })
+  // Only the first item matters, so stop iterating as soon as one account shows up
+  for await (const account of accounts) return account.id
+  return null
+}
+
+/**
  * Checks whether the user has already connected an app.
  * @param userId - The Clerk user id, used as Pipedream's external user id.
  * @param app - The app slug, e.g. "notion".
  * @returns True when at least one connected account exists for that app.
  */
-const hasConnectedAccount = async (userId: string, app: string): Promise<boolean> => {
-  const accounts = await getPipedreamClient().accounts.list({ externalUserId: userId, app })
-  // Only the first item matters, so stop iterating as soon as one account shows up
-  for await (const _account of accounts) return true
-  return false
-}
+const hasConnectedAccount = async (userId: string, app: string): Promise<boolean> => (await findAccountId(userId, app)) !== null
 
 /**
  * Tells the agent whether an app is connected, and gives a Connect Link when it is not.
@@ -175,3 +186,26 @@ export const runAppTool = async (
     const { value, truncated } = limitJson(response.content, MAX_APP_RESULT_CHARS)
     return { result: value, isError: response.isError === true, truncated }
   })
+
+/**
+ * Sends an email from the customer's own Gmail through Pipedream's authenticated proxy.
+ * This calls Gmail's API directly, so it avoids the send-email MCP tool (which needs Pipedream's File Stash).
+ * @param userId - The Clerk user id.
+ * @param input - Recipients, subject and body.
+ * @returns `sent: true` with Gmail's message id, or a connect link when Gmail is not connected.
+ * @throws If Gmail or Pipedream rejects the request.
+ */
+export const sendGmail = async (userId: string, input: SendGmailInput): Promise<SendGmailResult> => {
+  const accountId = await findAccountId(userId, GMAIL_APP_SLUG)
+  // Not connected yet: hand back the same connect link flow as every other app
+  if (!accountId) return createConnectLink(userId, GMAIL_APP_SLUG)
+  const response = await getPipedreamClient().proxy.post({
+    url: GMAIL_SEND_URL,
+    externalUserId: userId,
+    accountId,
+    body: { raw: buildGmailRaw(input) }
+  })
+  const messageId = (response as { id?: unknown } | undefined)?.id
+  if (typeof messageId !== 'string') throw new Error('Gmail did not confirm the email was sent.')
+  return { sent: true, messageId }
+}
