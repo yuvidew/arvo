@@ -3,17 +3,21 @@ import { tool } from 'ai';
 import { z } from 'zod';
 import { createConnectLink, listAppTools, runAppTool, searchApps } from './pipedream.service.js';
 import { explainPipedreamError } from './utils/explain-pipedream-error.js';
+import { logPipedreamFailure } from './utils/log-pipedream-failure.js';
 /**
  * Runs a service call and turns a failure into `{ error }` carrying Pipedream's real reason.
+ * @param label - Tool name, used in the failure log.
  * @param fn - The async work to run.
  * @param fallbackMessage - Message used when the thrown value is not an Error.
  * @returns The work's result, or `{ error }` when it throws.
  */
-const run = async (fn, fallbackMessage) => {
+const run = async (label, fn, fallbackMessage) => {
     try {
         return await fn();
     }
     catch (err) {
+        // Log the config the deployment sees, so a wrong env var shows up in Trigger.dev logs
+        logPipedreamFailure(label, err);
         return { error: explainPipedreamError(err, fallbackMessage) };
     }
 };
@@ -29,17 +33,17 @@ export const createPipedreamTools = (getUserId) => ({
     searchApps: tool({
         description: 'Search the 3,000+ apps available (Notion, Gmail, Slack, GitHub, Google Sheets and more) by name. Returns each app\'s exact slug, which every other app tool needs. Call it whenever you are not sure of a slug.',
         inputSchema: z.object({ query: z.string().min(1).describe('Words from the app name, e.g. "google sheets".') }),
-        execute: ({ query }) => run(() => searchApps(query), 'Could not search the apps.')
+        execute: ({ query }) => run('searchApps', () => searchApps(query), 'Could not search the apps.')
     }),
     connectApp: tool({
         description: "Check whether the customer has connected one of their apps (for example Notion). Returns connected: true, or connected: false with a link the customer must open. Call it FIRST whenever a request needs an app.",
         inputSchema: z.object({ app: appField }),
-        execute: ({ app }) => run(() => createConnectLink(getUserId(), app), 'Could not create a connect link.')
+        execute: ({ app }) => run('connectApp', () => createConnectLink(getUserId(), app), 'Could not create a connect link.')
     }),
     listAppTools: tool({
         description: "List what you can do in one of the customer's apps: tool names, descriptions and exact input schemas. Call this before runAppTool so you never guess a name.",
         inputSchema: z.object({ app: appField }),
-        execute: ({ app }) => run(() => listAppTools(getUserId(), app), 'Could not list the app tools.')
+        execute: ({ app }) => run('listAppTools', () => listAppTools(getUserId(), app), 'Could not list the app tools.')
     }),
     runAppTool: tool({
         description: "Run one tool from listAppTools in the customer's own app, for example create a Notion page. Use the exact tool name and input names from the list.",
@@ -48,6 +52,6 @@ export const createPipedreamTools = (getUserId) => ({
             toolName: z.string().describe('Tool name exactly as returned by listAppTools.'),
             args: z.record(z.string(), z.unknown()).optional().describe("Inputs matching the tool's schema.")
         }),
-        execute: (input) => run(() => runAppTool(getUserId(), input), 'The app tool failed.')
+        execute: (input) => run('runAppTool', () => runAppTool(getUserId(), input), 'The app tool failed.')
     })
 });
